@@ -1,0 +1,227 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        ('email' in request.auth.token) &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email == 'anuradhajumbarthi@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.email is string && data.email.size() <= 120 &&
+        data.role in ['user', 'admin'] &&
+        data.planTier in ['FREE', 'PRO', 'PREMIUM'] &&
+        data.billingCycle in ['NONE', 'MONTHLY', 'ANNUAL'] &&
+        data.membershipStatus in ['ACTIVE', 'CANCELLED', 'EXPIRED'] &&
+        data.autoRenew is bool &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+        (!('focusArea' in data) || (data.focusArea is string && data.focusArea.size() <= 60)) &&
+        (!('membershipExpiresAt' in data) || data.membershipExpiresAt == null || data.membershipExpiresAt is timestamp) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAiTool(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.tagline is string && data.tagline.size() >= 4 && data.tagline.size() <= 140 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1200 &&
+        data.category in ['WRITING', 'IMAGE', 'VIDEO', 'CODING', 'AUDIO', 'PRODUCTIVITY', 'RESEARCH', 'DESIGN'] &&
+        data.pricingModel in ['FREE', 'FREEMIUM', 'PAID'] &&
+        data.requiredTier in ['FREE', 'PRO', 'PREMIUM'] &&
+        data.websiteUrl is string && data.websiteUrl.size() >= 8 && data.websiteUrl.size() <= 300 &&
+        data.websiteUrl.matches('^https://.*') &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.featured is bool &&
+        data.published is bool &&
+        data.tags is list && data.tags.size() <= 8 && (data.tags.size() == 0 || data.tags[0] is string) &&
+        data.highlights is list && data.highlights.size() <= 6 && (data.highlights.size() == 0 || data.highlights[0] is string) &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFavorite(data) {
+      return data.toolId is string && isValidId(data.toolId) &&
+        data.toolName is string && data.toolName.size() >= 1 && data.toolName.size() <= 80 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.pricingModel in ['FREE', 'FREEMIUM', 'PAID'] &&
+        data.requiredTier in ['FREE', 'PRO', 'PREMIUM'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.planTier in ['PRO', 'PREMIUM'] &&
+        data.billingCycle in ['MONTHLY', 'ANNUAL'] &&
+        data.amountInr is int && data.amountInr >= 0 && data.amountInr <= 100000 &&
+        data.currency == 'INR' &&
+        data.paymentMethod in ['UPI', 'CARD', 'NETBANKING', 'WALLET'] &&
+        data.status in ['PENDING', 'VERIFIED', 'FAILED', 'REFUNDED'] &&
+        data.mode in ['TEST', 'LIVE'] &&
+        data.razorpayOrderId is string && data.razorpayOrderId.size() >= 4 && data.razorpayOrderId.size() <= 80 &&
+        (!('razorpayPaymentId' in data) || (data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 80)) &&
+        data.signatureVerified is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- PROTECTED ADMIN REGISTRY ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(adminUid) &&
+        incoming().keys().hasAll(['email', 'grantedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['email', 'grantedBy', 'createdAt']) &&
+        isValidAdminRecord(incoming()) &&
+        isAdmin();
+      allow update: if isSignedIn() && isValidId(adminUid) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isSignedIn() && isValidId(adminUid) && isAdmin();
+    }
+
+    // --- USER PROFILES & SUBCOLLECTIONS ---
+    match /users/{userId} {
+      // PII strictly isolated to owner or verified admin
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Users always initialize with role='user' and FREE plan; cannot self-promote or self-upgrade
+      allow create: if isSignedIn() && isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'planTier', 'billingCycle', 'membershipStatus', 'autoRenew', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'role', 'planTier', 'billingCycle', 'membershipStatus', 'autoRenew', 'bio', 'focusArea', 'membershipExpiresAt', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming()) &&
+        incoming().role == 'user' &&
+        incoming().planTier == 'FREE' &&
+        incoming().billingCycle == 'NONE' &&
+        incoming().membershipStatus == 'ACTIVE' &&
+        incoming().autoRenew == false &&
+        (!('membershipExpiresAt' in incoming()) || incoming().membershipExpiresAt == null);
+
+      // Action-based update: validation helper wraps all branches
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'role', 'planTier', 'billingCycle', 'membershipStatus', 'autoRenew', 'bio', 'focusArea', 'membershipExpiresAt', 'createdAt', 'updatedAt']) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1: Verified admin override (support/governance)
+          isAdmin() ||
+          // Action 2: Owner updates profile fields only
+          (isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'focusArea', 'updatedAt'])) ||
+          // Action 3: Owner cancels an active paid membership (cannot upgrade tier or extend expiry)
+          (isOwner(userId) &&
+            existing().planTier != 'FREE' &&
+            existing().membershipStatus == 'ACTIVE' &&
+            incoming().autoRenew == false &&
+            incoming().membershipStatus == 'CANCELLED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['autoRenew', 'membershipStatus', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // User-scoped Favorites subcollection
+      match /favorites/{toolId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(toolId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(toolId) &&
+          isOwner(userId) &&
+          incoming().toolId == toolId &&
+          incoming().keys().hasAll(['toolId', 'toolName', 'category', 'pricingModel', 'requiredTier', 'createdAt']) &&
+          incoming().keys().hasOnly(['toolId', 'toolName', 'category', 'pricingModel', 'requiredTier', 'createdAt']) &&
+          isValidFavorite(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(toolId) && isOwner(userId);
+      }
+
+      // User-scoped Payment History subcollection (read-only for users; writes only via server Admin SDK or verified admin)
+      match /payments/{paymentId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(paymentId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(paymentId) &&
+          incoming().userId == userId &&
+          incoming().keys().hasAll(['userId', 'planTier', 'billingCycle', 'amountInr', 'currency', 'paymentMethod', 'status', 'mode', 'razorpayOrderId', 'signatureVerified', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'planTier', 'billingCycle', 'amountInr', 'currency', 'paymentMethod', 'status', 'mode', 'razorpayOrderId', 'razorpayPaymentId', 'signatureVerified', 'createdAt', 'updatedAt']) &&
+          isValidPaymentRecord(incoming()) &&
+          isAdmin();
+        allow update: if isSignedIn() && isValidId(userId) && isValidId(paymentId) &&
+          isValidPaymentRecord(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          existing().status != 'REFUNDED' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'razorpayPaymentId', 'signatureVerified', 'updatedAt']) &&
+          isAdmin();
+        allow delete: if false;
+      }
+    }
+
+    // --- AI TOOLS CATALOG ---
+    match /ai_tools/{toolId} {
+      allow get: if isSignedIn() && isValidId(toolId) && (existing().published == true || isAdmin());
+      // Client queries MUST filter with .whereEqualTo("published", true) unless admin
+      allow list: if isSignedIn() && (resource.data.published == true || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(toolId) &&
+        incoming().keys().hasAll(['name', 'tagline', 'description', 'category', 'pricingModel', 'requiredTier', 'websiteUrl', 'rating', 'featured', 'published', 'tags', 'highlights', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'tagline', 'description', 'category', 'pricingModel', 'requiredTier', 'websiteUrl', 'rating', 'featured', 'published', 'tags', 'highlights', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        isValidAiTool(incoming()) &&
+        isAdmin();
+
+      allow update: if isSignedIn() && isValidId(toolId) &&
+        isValidAiTool(incoming()) &&
+        incoming().keys().hasOnly(['name', 'tagline', 'description', 'category', 'pricingModel', 'requiredTier', 'websiteUrl', 'rating', 'featured', 'published', 'tags', 'highlights', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'description', 'category', 'pricingModel', 'requiredTier', 'websiteUrl', 'rating', 'featured', 'published', 'tags', 'highlights', 'updatedAt']) &&
+        isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(toolId) && isAdmin();
+    }
+  }
+}

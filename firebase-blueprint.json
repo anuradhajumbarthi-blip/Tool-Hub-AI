@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, role, and membership subscription state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching the document ID." },
+        "displayName": { "type": "string", "description": "User display name (1..60 chars)." },
+        "email": { "type": "string", "description": "User email address from Google Sign-In." },
+        "role": { "type": "string", "enum": ["user", "admin"], "description": "Protected RBAC role; clients always initialize as user." },
+        "planTier": { "type": "string", "enum": ["FREE", "PRO", "PREMIUM"], "description": "Active membership tier; upgrades require verified server payment." },
+        "billingCycle": { "type": "string", "enum": ["NONE", "MONTHLY", "ANNUAL"], "description": "Billing cycle for paid plans." },
+        "membershipStatus": { "type": "string", "enum": ["ACTIVE", "CANCELLED", "EXPIRED"], "description": "Current membership lifecycle status." },
+        "autoRenew": { "type": "boolean", "description": "Whether renewal is enabled for the active plan." },
+        "bio": { "type": "string", "description": "Optional short user bio (max 240 chars)." },
+        "focusArea": { "type": "string", "description": "Optional AI workflow focus area (max 60 chars)." },
+        "membershipExpiresAt": { "type": "string", "format": "date-time", "description": "Optional expiry timestamp set on server-verified paid plans." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "email", "role", "planTier", "billingCycle", "membershipStatus", "autoRenew", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin allowlist document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Verified admin email." },
+        "grantedBy": { "type": "string", "description": "UID or system identifier that granted admin access." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of admin grant." }
+      },
+      "required": ["email", "grantedBy", "createdAt"]
+    },
+    "AiTool": {
+      "title": "AiTool",
+      "description": "Curated AI tool catalog entry managed by admins and browsed by authenticated users.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Tool name (2..80 chars)." },
+        "tagline": { "type": "string", "description": "Short one-line summary (4..140 chars)." },
+        "description": { "type": "string", "description": "Detailed description of capabilities (10..1200 chars)." },
+        "category": { "type": "string", "enum": ["WRITING", "IMAGE", "VIDEO", "CODING", "AUDIO", "PRODUCTIVITY", "RESEARCH", "DESIGN"] },
+        "pricingModel": { "type": "string", "enum": ["FREE", "FREEMIUM", "PAID"] },
+        "requiredTier": { "type": "string", "enum": ["FREE", "PRO", "PREMIUM"] },
+        "websiteUrl": { "type": "string", "description": "HTTPS website URL for launching the tool." },
+        "rating": { "type": "number", "description": "Curated quality score between 0.0 and 5.0." },
+        "featured": { "type": "boolean", "description": "Whether tool is spotlighted on Home." },
+        "published": { "type": "boolean", "description": "Whether tool is visible to regular authenticated users." },
+        "tags": { "type": "array", "description": "Up to 8 short capability tags." },
+        "highlights": { "type": "array", "description": "Up to 6 key capability bullet strings." },
+        "createdBy": { "type": "string", "description": "Admin UID who created this entry." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable creation server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update server timestamp." }
+      },
+      "required": ["name", "tagline", "description", "category", "pricingModel", "requiredTier", "websiteUrl", "rating", "featured", "published", "tags", "highlights", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FavoriteTool": {
+      "title": "FavoriteTool",
+      "description": "User bookmark entry for a saved AI tool.",
+      "type": "object",
+      "properties": {
+        "toolId": { "type": "string", "description": "ID of the bookmarked AI tool." },
+        "toolName": { "type": "string", "description": "Denormalized tool name for fast rendering." },
+        "category": { "type": "string", "description": "Denormalized category name." },
+        "pricingModel": { "type": "string", "enum": ["FREE", "FREEMIUM", "PAID"] },
+        "requiredTier": { "type": "string", "enum": ["FREE", "PRO", "PREMIUM"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Bookmark creation server timestamp." }
+      },
+      "required": ["toolId", "toolName", "category", "pricingModel", "requiredTier", "createdAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Server-verified Razorpay payment audit record for membership purchases.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "planTier": { "type": "string", "enum": ["PRO", "PREMIUM"] },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "ANNUAL"] },
+        "amountInr": { "type": "integer", "description": "Amount charged in INR." },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "paymentMethod": { "type": "string", "enum": ["UPI", "CARD", "NETBANKING", "WALLET"] },
+        "status": { "type": "string", "enum": ["PENDING", "VERIFIED", "FAILED", "REFUNDED"] },
+        "mode": { "type": "string", "enum": ["TEST", "LIVE"] },
+        "razorpayOrderId": { "type": "string", "description": "Order ID generated by the secure payment backend." },
+        "razorpayPaymentId": { "type": "string", "description": "Optional Razorpay payment ID returned after checkout." },
+        "signatureVerified": { "type": "boolean", "description": "True only after server-side HMAC-SHA256 verification." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update server timestamp." }
+      },
+      "required": ["userId", "planTier", "billingCycle", "amountInr", "currency", "paymentMethod", "status", "mode", "razorpayOrderId", "signatureVerified", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and membership states isolated per user and accessible to verified admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Protected admin role registry."
+    },
+    "/ai_tools/{toolId}": {
+      "schema": { "$ref": "#/entities/AiTool" },
+      "description": "Curated AI tool directory published by admins."
+    },
+    "/users/{userId}/favorites/{toolId}": {
+      "schema": { "$ref": "#/entities/FavoriteTool" },
+      "description": "User-scoped favorite AI tool bookmarks."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Read-only user payment history populated only by verified backend or admin."
+    }
+  }
+}

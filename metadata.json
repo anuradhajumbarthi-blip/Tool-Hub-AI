@@ -1,0 +1,6 @@
+{
+  "name": "AI Tool Hub",
+  "description": "Futuristic native Android AI tools discovery hub with AI-powered search, categories, favorites, memberships, Razorpay checkout preparation, Firebase Auth, Cloud Firestore, and protected admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
